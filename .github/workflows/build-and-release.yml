@@ -81,31 +81,30 @@ jobs:
           echo "name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
           echo "version_code=${VER_CODE}" >> "$GITHUB_OUTPUT"
 
-      - name: Build Debug & Release APKs
+      - name: Build Signed Release APK
         run: |
           chmod +x gradlew || true
           if [ -f ./gradlew ]; then
-            ./gradlew assembleDebug assembleRelease --no-daemon \
+            ./gradlew assembleRelease --no-daemon \
               -POOT3D_VERSION_CODE=${{ steps.tag.outputs.version_code }} \
               -POOT3D_VERSION_NAME=${{ steps.tag.outputs.name }}
           else
-            gradle assembleDebug assembleRelease --no-daemon \
+            gradle assembleRelease --no-daemon \
               -POOT3D_VERSION_CODE=${{ steps.tag.outputs.version_code }} \
               -POOT3D_VERSION_NAME=${{ steps.tag.outputs.name }}
           fi
 
-      - name: Verify generated APKs
+      - name: Verify Signed Release APK
         run: |
-          ls -lh app/build/outputs/apk/debug/app-debug.apk
-          ls -lh app/build/outputs/apk/release/
+          test -f app/build/outputs/apk/release/app-release.apk
+          ls -lh app/build/outputs/apk/release/app-release.apk
+          "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools/34.0.0/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
 
-      - name: Upload APK Artifacts
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: oot3d-android-apks
-          path: |
-            app/build/outputs/apk/debug/app-debug.apk
-            app/build/outputs/apk/release/*.apk
+          name: oot3d-android-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
       - name: Publish GitHub Release
@@ -116,6 +115,4 @@ jobs:
           name: "OOT3D Android ${{ steps.tag.outputs.name }}"
           generate_release_notes: true
           make_latest: true
-          files: |
-            app/build/outputs/apk/debug/app-debug.apk
-            app/build/outputs/apk/release/*.apk
+          files: app/build/outputs/apk/release/app-release.apk
