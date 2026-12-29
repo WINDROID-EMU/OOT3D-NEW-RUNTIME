@@ -1,9 +1,15 @@
 package com.oot3d.app;
 
+import android.Manifest;
 import android.app.Activity;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.view.View;
@@ -17,17 +23,37 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
+import java.util.zip.ZipOutputStream;
 
 public class SettingsActivity extends Activity {
     private static final int REQ_PICK_DRIVER = 4001;
     private static final int REQ_PICK_TEX_DIR = 4002;
-    private static final String TEXTURES_URL =
-            "https://github.com/WINDROID-EMU/MM3D/releases/download/OOT3D/textura.tar.xz";
-    private volatile boolean downloadingTextures = false;
+    private static final int REQ_EXPORT_SAVES = 4003;
+    private static final int REQ_IMPORT_SAVES = 4004;
+    private static final int REQ_NOTIF_PERM = 4005;
+
+    private final BroadcastReceiver texProgressReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (web == null || intent == null) return;
+            String msg = intent.getStringExtra(TexturesDownloadService.EXTRA_MSG);
+            boolean done = intent.getBooleanExtra(TexturesDownloadService.EXTRA_DONE, false);
+            String dir = intent.getStringExtra(TexturesDownloadService.EXTRA_DIR);
+            if (dir != null && !dir.isEmpty()) {
+                web.evaluateJavascript(
+                        "window.onTexturesDirPicked && window.onTexturesDirPicked(" + quote(dir) + ")", null);
+            }
+            if (msg != null) {
+                web.evaluateJavascript(
+                        "window.onTexturesDownloadProgress && window.onTexturesDownloadProgress(" + quote(msg) + ", " + done + ")", null);
+            }
+        }
+    };
 
     private WebView web;
 
@@ -67,6 +93,11 @@ public class SettingsActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void downloadDriver(String url, String label) {
+            startDriverDownload(url, label);
+        }
+
+        @JavascriptInterface
         public void pickTexturesDir() {
             runOnUiThread(SettingsActivity.this::pickTexturesDirectory);
         }
@@ -74,6 +105,16 @@ public class SettingsActivity extends Activity {
         @JavascriptInterface
         public void downloadTexturesPack() {
             startTexturesDownload();
+        }
+
+        @JavascriptInterface
+        public void exportSaves() {
+            runOnUiThread(SettingsActivity.this::pickSaveExportLocation);
+        }
+
+        @JavascriptInterface
+        public void importSaves() {
+            runOnUiThread(SettingsActivity.this::pickSaveImportFile);
         }
 
         @JavascriptInterface
@@ -111,6 +152,13 @@ public class SettingsActivity extends Activity {
         web.loadUrl("file:///android_asset/settings.html");
         setContentView(web);
         hideSystemBars();
+
+        IntentFilter filter = new IntentFilter(TexturesDownloadService.ACTION_PROGRESS);
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(texProgressReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(texProgressReceiver, filter);
+        }
     }
 
     private void pickDriverFile() {
@@ -128,108 +176,35 @@ public class SettingsActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        try {
+            unregisterReceiver(texProgressReceiver);
+        } catch (IllegalArgumentException ignored) {
+        }
         Native.setPaused(false);
         super.onDestroy();
     }
 
-    private static boolean hasExistingTextures(File dir) {
-        if (dir == null || !dir.isDirectory()) return false;
-        if (new File(dir, "pack.json").isFile()) return true;
-        File[] kids = dir.listFiles();
-        if (kids == null) return false;
-        for (File k : kids) {
-            if (k.isFile() && k.getName().startsWith("tex1_") && k.getName().toLowerCase().endsWith(".png")) return true;
-            if (k.isDirectory() && hasExistingTextures(k)) return true;
-        }
-        return false;
-    }
-
     private void startTexturesDownload() {
-        if (downloadingTextures) return;
-        File texDir = new File(GameData.targetDir(), "TEXTURAS");
-        if (hasExistingTextures(texDir)) {
-            String dir = texDir.getAbsolutePath();
-            Native.saveSetting("custom_textures_dir", dir);
-            Native.saveSetting("custom_textures", "1");
-            runOnUiThread(() -> {
-                web.evaluateJavascript(
-                        "window.onTexturesDirPicked && window.onTexturesDirPicked(" + quote(dir) + ")", null);
-                web.evaluateJavascript(
-                        "window.onTexturesDownloadProgress && window.onTexturesDownloadProgress(\"Já instaladas!\", true)", null);
-                Toast.makeText(SettingsActivity.this, "Texturas já estão instaladas em " + dir, Toast.LENGTH_SHORT).show();
-            });
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF_PERM);
             return;
         }
-        downloadingTextures = true;
-        new Thread(() -> {
-            File archive = new File(getCacheDir(), "textura.tar.xz");
-            autoReport("Baixando texturas...");
-            try {
-                HttpURLConnection conn = (HttpURLConnection) new URL(TEXTURES_URL).openConnection();
-                conn.setInstanceFollowRedirects(true);
-                conn.setConnectTimeout(30000);
-                conn.setReadTimeout(60000);
-                conn.connect();
-                int code = conn.getResponseCode();
-                if (code != HttpURLConnection.HTTP_OK) {
-                    conn.disconnect();
-                    throw new java.io.IOException("HTTP " + code);
-                }
-                long total = conn.getContentLengthLong();
-                long done = 0;
-                long lastShown = 0;
-                byte[] buf = new byte[256 * 1024];
-                try (InputStream in = conn.getInputStream();
-                     FileOutputStream out = new FileOutputStream(archive)) {
-                    int n;
-                    while ((n = in.read(buf)) > 0) {
-                        out.write(buf, 0, n);
-                        done += n;
-                        long now = System.currentTimeMillis();
-                        if (now - lastShown > 400) {
-                            lastShown = now;
-                            String msg = total > 0
-                                    ? ("Baixando... " + (done * 100 / total) + "%")
-                                    : ("Baixando... " + (done >> 20) + " MB");
-                            autoReport(msg);
-                        }
-                    }
-                    out.getFD().sync();
-                } finally {
-                    conn.disconnect();
-                }
-                autoReport("Extraindo texturas...");
-                MainActivity.extract(archive, GameData.targetDir());
-                //noinspection ResultOfMethodCallIgnored
-                archive.delete();
-                String dir = new File(GameData.targetDir(), "TEXTURAS").getAbsolutePath();
-                Native.saveSetting("custom_textures_dir", dir);
-                Native.saveSetting("custom_textures", "1");
-                runOnUiThread(() -> {
-                    web.evaluateJavascript(
-                            "window.onTexturesDirPicked && window.onTexturesDirPicked(" + quote(dir) + ")", null);
-                    web.evaluateJavascript(
-                            "window.onTexturesDownloadProgress && window.onTexturesDownloadProgress(\"Concluído!\", true)", null);
-                    Toast.makeText(SettingsActivity.this, "Texturas instaladas em " + dir, Toast.LENGTH_LONG).show();
-                });
-            } catch (Exception e) {
-                //noinspection ResultOfMethodCallIgnored
-                archive.delete();
-                String msg = e.getMessage() == null ? e.toString() : e.getMessage();
-                runOnUiThread(() -> {
-                    web.evaluateJavascript(
-                            "window.onTexturesDownloadProgress && window.onTexturesDownloadProgress(" + quote("Falha: " + msg) + ", true)", null);
-                    Toast.makeText(SettingsActivity.this, "Erro ao baixar texturas: " + msg, Toast.LENGTH_LONG).show();
-                });
-            } finally {
-                downloadingTextures = false;
-            }
-        }, "oot3d-tex-dl").start();
+        launchTexturesService();
     }
 
-    private void autoReport(String msg) {
-        runOnUiThread(() -> web.evaluateJavascript(
-                "window.onTexturesDownloadProgress && window.onTexturesDownloadProgress(" + quote(msg) + ", false)", null));
+    private void launchTexturesService() {
+        Intent i = new Intent(this, TexturesDownloadService.class)
+                .setAction(TexturesDownloadService.ACTION_START);
+        startForegroundService(i);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_NOTIF_PERM) {
+            launchTexturesService();
+        }
     }
 
     private void pickTexturesDirectory() {
@@ -238,6 +213,36 @@ public class SettingsActivity extends Activity {
             startActivityForResult(i, REQ_PICK_TEX_DIR);
         } catch (Exception e) {
             Toast.makeText(this, "Não foi possível abrir o seletor de pastas", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void pickSaveExportLocation() {
+        File saveDir = new File(getFilesDir(), "save");
+        if (!hasAnyFile(saveDir)) {
+            Toast.makeText(this, "Nenhum save encontrado para exportar", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("application/zip");
+        i.putExtra(Intent.EXTRA_TITLE, "oot3d-saves.zip");
+        try {
+            startActivityForResult(i, REQ_EXPORT_SAVES);
+        } catch (Exception e) {
+            Toast.makeText(this, "Não foi possível abrir o seletor de arquivos", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void pickSaveImportFile() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        i.putExtra(Intent.EXTRA_MIME_TYPES,
+                new String[]{"application/zip", "application/x-zip-compressed", "application/octet-stream", "*/*"});
+        try {
+            startActivityForResult(i, REQ_IMPORT_SAVES);
+        } catch (Exception e) {
+            Toast.makeText(this, "Não foi possível abrir o seletor de arquivos", Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -266,6 +271,36 @@ public class SettingsActivity extends Activity {
                         null);
                 Toast.makeText(this, "Pasta de texturas: " + dir, Toast.LENGTH_SHORT).show();
             }
+            return;
+        }
+        if (requestCode == REQ_EXPORT_SAVES) {
+            final Uri uri = data.getData();
+            new Thread(() -> {
+                try {
+                    exportSavesToUri(uri);
+                    runOnUiThread(() -> Toast.makeText(SettingsActivity.this,
+                            "Saves exportados com sucesso!", Toast.LENGTH_SHORT).show());
+                } catch (Exception e) {
+                    String msg = e.getMessage() == null ? e.toString() : e.getMessage();
+                    runOnUiThread(() -> Toast.makeText(SettingsActivity.this,
+                            "Falha ao exportar saves: " + msg, Toast.LENGTH_LONG).show());
+                }
+            }, "oot3d-save-exp").start();
+            return;
+        }
+        if (requestCode == REQ_IMPORT_SAVES) {
+            final Uri uri = data.getData();
+            new Thread(() -> {
+                try {
+                    importSavesFromUri(uri);
+                    runOnUiThread(() -> Toast.makeText(SettingsActivity.this,
+                            "Saves importados com sucesso!", Toast.LENGTH_SHORT).show());
+                } catch (Exception e) {
+                    String msg = e.getMessage() == null ? e.toString() : e.getMessage();
+                    runOnUiThread(() -> Toast.makeText(SettingsActivity.this,
+                            "Falha ao importar saves: " + msg, Toast.LENGTH_LONG).show());
+                }
+            }, "oot3d-save-imp").start();
             return;
         }
         if (requestCode != REQ_PICK_DRIVER)
@@ -343,6 +378,111 @@ public class SettingsActivity extends Activity {
         return false;
     }
 
+    private static boolean hasAnyFile(File dir) {
+        if (dir == null || !dir.isDirectory()) return false;
+        File[] files = dir.listFiles();
+        if (files == null) return false;
+        for (File f : files) {
+            if (f.isFile()) return true;
+            if (f.isDirectory() && hasAnyFile(f)) return true;
+        }
+        return false;
+    }
+
+    private void exportSavesToUri(Uri uri) throws Exception {
+        File saveDir = new File(getFilesDir(), "save");
+        if (!hasAnyFile(saveDir)) throw new Exception("nenhum save encontrado");
+        try (OutputStream out = getContentResolver().openOutputStream(uri);
+             ZipOutputStream zos = new ZipOutputStream(out)) {
+            if (out == null) throw new Exception("não foi possível abrir destino");
+            zipDir(saveDir, "", zos);
+        }
+    }
+
+    private static void zipDir(File dir, String prefix, ZipOutputStream zos) throws Exception {
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        byte[] buf = new byte[65536];
+        for (File f : files) {
+            String name = prefix.isEmpty() ? f.getName() : (prefix + "/" + f.getName());
+            if (f.isDirectory()) {
+                zipDir(f, name, zos);
+            } else if (f.isFile()) {
+                zos.putNextEntry(new ZipEntry(name));
+                try (FileInputStream fis = new FileInputStream(f)) {
+                    int n;
+                    while ((n = fis.read(buf)) > 0) zos.write(buf, 0, n);
+                }
+                zos.closeEntry();
+            }
+        }
+    }
+
+    private void importSavesFromUri(Uri uri) throws Exception {
+        File tmp = new File(getCacheDir(), "save_imp_" + System.currentTimeMillis());
+        if (!tmp.mkdirs()) throw new Exception("sem espaço temporário");
+        try {
+            int count = 0;
+            String canonicalTmp = tmp.getCanonicalPath();
+            try (InputStream in = getContentResolver().openInputStream(uri);
+                 ZipInputStream zin = new ZipInputStream(in)) {
+                if (in == null) throw new Exception("arquivo não legível");
+                ZipEntry e;
+                byte[] buf = new byte[65536];
+                while ((e = zin.getNextEntry()) != null) {
+                    if (e.isDirectory()) continue;
+                    String entryName = e.getName().replace('\\', '/');
+                    while (entryName.startsWith("/")) entryName = entryName.substring(1);
+                    if (entryName.isEmpty()) continue;
+                    File outFile = new File(tmp, entryName);
+                    if (!outFile.getCanonicalPath().startsWith(canonicalTmp + File.separator)) {
+                        throw new Exception("zip com caminho inválido");
+                    }
+                    File parent = outFile.getParentFile();
+                    if (parent != null && !parent.exists()) parent.mkdirs();
+                    try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                        int n;
+                        while ((n = zin.read(buf)) > 0) fos.write(buf, 0, n);
+                    }
+                    count++;
+                }
+            }
+            if (count == 0) throw new Exception("o arquivo .zip está vazio");
+
+            File sourceRoot = tmp;
+            File[] top = tmp.listFiles();
+            if (top != null && top.length == 1 && top[0].isDirectory()
+                    && "save".equalsIgnoreCase(top[0].getName())) {
+                sourceRoot = top[0];
+            }
+
+            File saveDir = new File(getFilesDir(), "save");
+            if (!saveDir.exists()) saveDir.mkdirs();
+            copyDirMerge(sourceRoot, saveDir);
+        } finally {
+            deleteRecursive(tmp);
+        }
+    }
+
+    private static void copyDirMerge(File src, File dst) throws Exception {
+        File[] files = src.listFiles();
+        if (files == null) return;
+        byte[] buf = new byte[65536];
+        for (File f : files) {
+            File target = new File(dst, f.getName());
+            if (f.isDirectory()) {
+                if (!target.exists()) target.mkdirs();
+                copyDirMerge(f, target);
+            } else if (f.isFile()) {
+                try (FileInputStream fis = new FileInputStream(f);
+                     FileOutputStream fos = new FileOutputStream(target)) {
+                    int n;
+                    while ((n = fis.read(buf)) > 0) fos.write(buf, 0, n);
+                }
+            }
+        }
+    }
+
     private void deleteRecursive(File f) {
         File[] files = f.listFiles();
         if (files != null) for (File c : files) deleteRecursive(c);
@@ -365,6 +505,26 @@ public class SettingsActivity extends Activity {
         } finally {
             picked.delete();
         }
+    }
+
+    private void startDriverDownload(String url, String label) {
+        if (url == null || url.isEmpty()) return;
+        new Thread(() -> {
+            try {
+                String id = downloadAndInstall(url);
+                Native.saveSetting("driver", id);
+                runOnUiThread(() -> {
+                    web.evaluateJavascript(
+                            "window.onDriverImported && window.onDriverImported(" + quote(id) + ")",
+                            null);
+                    Toast.makeText(SettingsActivity.this, "Driver instalado: " + id, Toast.LENGTH_SHORT).show();
+                });
+            } catch (Exception e) {
+                String msg = e.getMessage() == null ? e.toString() : e.getMessage();
+                runOnUiThread(() -> Toast.makeText(SettingsActivity.this,
+                        "Falha ao baixar driver: " + msg, Toast.LENGTH_LONG).show());
+            }
+        }, "oot3d-drv-dl").start();
     }
 
     private String downloadAndInstall(String url) throws Exception {

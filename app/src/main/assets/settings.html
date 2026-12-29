@@ -965,6 +965,13 @@
             </svg>
             Cheats
           </button>
+
+          <button class="nav-tab" data-tab="saves">
+            <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3" />
+            </svg>
+            Saves
+          </button>
         </nav>
       </div>
     </aside>
@@ -1032,6 +1039,7 @@
                 <select id="select-driver" class="pc-select">
                   <option value="system">Driver Padrão do Sistema</option>
                 </select>
+                <button id="btn-load-driver" type="button" class="pc-btn">Carregar do armazenamento</button>
               </div>
             </div>
           </div>
@@ -1139,6 +1147,36 @@
         </div>
       </section>
 
+      <!-- ================= ABA SAVES ================= -->
+      <section id="tab-saves" class="tab-panel">
+        <div class="section-heading">
+          <h2>Saves</h2>
+          <span>Backup &amp; Restauração</span>
+        </div>
+
+        <div class="option-list">
+          <div class="option-row">
+            <div class="option-meta">
+              <span class="option-name">Exportar Saves</span>
+              <span class="option-desc">Salva todos os arquivos de progresso do jogo em um arquivo .zip no armazenamento.</span>
+            </div>
+            <div class="option-control">
+              <button id="btn-export-saves" type="button" class="pc-btn">Exportar (.zip)</button>
+            </div>
+          </div>
+
+          <div class="option-row">
+            <div class="option-meta">
+              <span class="option-name">Importar Saves</span>
+              <span class="option-desc">Restaura arquivos de save a partir de um backup .zip selecionado do armazenamento.</span>
+            </div>
+            <div class="option-control">
+              <button id="btn-import-saves" type="button" class="pc-btn">Importar (.zip)</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
     </main>
 
     <!-- Rodapé Fixo -->
@@ -1231,7 +1269,12 @@
       { value: "sw", label: "Software (CPU)" }
     ];
 
-    const DOWNLOADABLE_DRIVERS = [];
+    const DOWNLOADABLE_DRIVERS = [
+      {
+        label: "Turnip v27.0.0-R4-patch",
+        url: "https://github.com/StevenMXZ/Adreno-Tools-Drivers/releases/download/v27.0.0-R4-patch/Turnip_v27.0.0-R4-patch.zip"
+      }
+    ];
 
     /** @type {Array<{id: string, label: string, desc?: string, type: 'toggle'|'slider'|'select'|'color'|'position', default?: any, min?: number, max?: number, unit?: string, options?: Array<{value: string, label: string}>}>} */
     const VIDEO_GRAPHICS_ITEMS = [
@@ -1256,7 +1299,7 @@
         { value: "0", label: "Off" }, { value: "1", label: "Quando a tela de baixo está oculta" }, { value: "2", label: "Sempre" }
       ] },
       { id: "auto_focus", label: "Tela automática", desc: "Mostra a tela que o jogo precisa.", type: "toggle", default: true, storage: "hud" },
-      { id: "pip", label: "Outra tela no canto", type: "select", default: "1", storage: "hud", options: [
+      { id: "pip", label: "Outra tela no canto", type: "select", default: "0", storage: "hud", options: [
         { value: "0", label: "Off" }, { value: "1", label: "Quando muda" }, { value: "2", label: "Sempre" }
       ] },
       { id: "pip_size", label: "Tamanho da tela no canto", type: "slider", min: 15, max: 80, default: 38, unit: "%", storage: "hud" },
@@ -1264,7 +1307,7 @@
         { value: "0", label: "Inferior direito" }, { value: "1", label: "Inferior esquerdo" },
         { value: "2", label: "Superior direito" }, { value: "3", label: "Superior esquerdo" }
       ] },
-      { id: "layout", label: "Layout das telas", type: "select", default: "0", storage: "hud", options: [
+      { id: "layout", label: "Layout das telas", type: "select", default: "1", storage: "hud", options: [
         { value: "0", label: "Empilhado" }, { value: "1", label: "Só tela superior" },
         { value: "2", label: "Lado a lado" }, { value: "3", label: "Superior grande, inferior pequena" },
         { value: "4", label: "Só tela inferior" }, { value: "5", label: "Empilhado, inferior primeiro" },
@@ -1606,6 +1649,22 @@
           window.Android.pickDriver();
         } else {
           inputFile?.click();
+        }
+      });
+
+      document.getElementById("btn-export-saves")?.addEventListener("click", () => {
+        if (window.Android && window.Android.exportSaves) {
+          window.Android.exportSaves();
+        } else {
+          showToast("Exportação disponível só no app");
+        }
+      });
+
+      document.getElementById("btn-import-saves")?.addEventListener("click", () => {
+        if (window.Android && window.Android.importSaves) {
+          window.Android.importSaves();
+        } else {
+          showToast("Importação disponível só no app");
         }
       });
 

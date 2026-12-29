@@ -404,7 +404,7 @@ void load_touch_layout() {
     if (g_data_dir.empty()) return;
     std::ifstream f(g_data_dir + "/touch_layout.cfg");
     if (!f) return;
-    float scale = 1.0f, opacity = 0.78f;
+    float scale = 0.883228f, opacity = 0.690367f;
     int n = 0;
     if (!(f >> scale >> opacity >> n) || n != 7) return;
     float xs[7], ys[7];
@@ -430,7 +430,7 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_oot3d_app_Native_applyTouchConfig(JNIEnv *env, jclass /*cls*/, jboolean custom, jfloat scale,
                                            jfloat opacity, jfloatArray jxs, jfloatArray jys) {
     if (custom != JNI_TRUE || !jxs || !jys) {
-        touch::set_custom_layout(false, 1.0f, 0.78f, nullptr, nullptr);
+        touch::set_custom_layout(false, 0.883228f, 0.690367f, nullptr, nullptr);
         return;
     }
     float xs[7] = {}, ys[7] = {};

@@ -49,13 +49,13 @@ struct Control {
 std::vector<Control> controls;
 
 enum { G_SH_L, G_SH_R, G_CPAD, G_DPAD, G_CSTICK, G_ABXY, G_SYS, G_COUNT };
-constexpr float kDefX[G_COUNT] = {0.03f, 0.79f, 0.05f, 0.06f, 0.78f, 0.78f, 0.41f};
-constexpr float kDefY[G_COUNT] = {0.04f, 0.04f, 0.30f, 0.65f, 0.25f, 0.50f, 0.90f};
+constexpr float kDefX[G_COUNT] = {0.0417633f, 0.883643f, 0.089491f, 0.0410706f, 0.713743f, 0.853278f, 0.456512f};
+constexpr float kDefY[G_COUNT] = {0.0242227f, 0.0242227f, 0.687414f, 0.228206f, 0.636943f, 0.689774f, 0.917699f};
 
 struct LayoutCfg {
     bool custom = false;
-    float scale = 1.0f;
-    float opacity = 0.78f;
+    float scale = 0.883228f;
+    float opacity = 0.690367f;
     float x[G_COUNT] = {kDefX[0], kDefX[1], kDefX[2], kDefX[3], kDefX[4], kDefX[5], kDefX[6]};
     float y[G_COUNT] = {kDefY[0], kDefY[1], kDefY[2], kDefY[3], kDefY[4], kDefY[5], kDefY[6]};
     int version = 0;
@@ -296,8 +296,8 @@ void edit_do_cancel() {
 }
 
 void edit_do_reset() {
-    layout_cfg.scale = 1.0f;
-    layout_cfg.opacity = 0.78f;
+    layout_cfg.scale = 0.883228f;
+    layout_cfg.opacity = 0.690367f;
     for (int i = 0; i < G_COUNT; i++) {
         layout_cfg.x[i] = kDefX[i];
         layout_cfg.y[i] = kDefY[i];

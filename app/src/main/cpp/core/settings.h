@@ -17,7 +17,11 @@ struct Settings {
     int msaa = 4;           // samples per pixel: 1 (off), 2, 4, 8 (applies at launch)
     int aniso = 16;         // max anisotropy: 1 (off), 2, 4, 8, 16 (applies at launch)
 #endif
+#ifdef __ANDROID__
+    int layout = 1;  // top screen only by default on Android
+#else
     int layout = TARGET_OS_IOS ? 6 : 0;  // the layout table in frontend.cpp (0 stacked, 1 top screen only, ... 6 touch)
+#endif
     bool fullscreen = false;
     bool split = false;        // separate windows: the top screen in the main one, the bottom screen in a second
     bool fullscreen2 = false;  // the bottom screen's window
@@ -30,7 +34,7 @@ struct Settings {
     bool auto_backup = true;  // copy the save into backups/ at each launch (the last 5 are kept)
     bool forgive_unsaved = true;  // clear the profile's "unsaved" marks at launch (no scolding after a crash)
     // single-screen layouts
-    int pip = 1;              // the other screen in a corner: 0 off, 1 while it changes, 2 always
+    int pip = 0;              // the other screen in a corner: 0 off, 1 while it changes, 2 always
     int pip_corner = 0;       // 0 top right, 1 top left, 2 bottom right, 3 bottom left
     int pip_x = -1, pip_y = -1;  // where it was dragged: its top left in thousandths of the window (-1: the corner)
     int pip_size = 38;        // its height in percent of the window's
