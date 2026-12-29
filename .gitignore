@@ -1,0 +1,30 @@
+# Gradle & Build outputs
+.gradle/
+build/
+app/build/
+app/.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Local environment
+local.properties
+*.iml
+.idea/
+.DS_Store
+
+# Large runtime data & texture packs (hosted on GitHub Releases, >100MB)
+data/
+TEXTURAS/
+textura.tar.xz
+*.tar.xz
+*.zip
+*.7z
+
+# Duplicate root static lib (actual lib used by CMake is in app/src/main/cpp/)
+/liboot3d.a
+
+# Prebuilt NDK deps (>100MB per-file, hosted on GitHub Release 'deps')
+app/src/main/cpp/deps/android-arm64/
+

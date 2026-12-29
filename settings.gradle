@@ -1,0 +1,2 @@
+rootProject.name = "OOT3D"
+include(":app")
