@@ -225,7 +225,7 @@ void update_hook(CPU *c) {
 }  // namespace
 
 // Direct-call hook via -Wl,--wrap=f_002d84c4 (generated/oot3d/code_0002e.c calls f_002d84c4 directly)
-u32 hid_current_buttons();
+extern "C" u32 hid_current_buttons();
 
 static void camera_update_direct(CPU *c, u32 entry, void (*real)(CPU *, u32)) {
     if (entry != 0 || !configured()) {
