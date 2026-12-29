@@ -264,7 +264,13 @@ Java_com_oot3d_app_Native_getSettings(JNIEnv *env, jclass /* cls */) {
     j += "\"cheat_inf_health\":" + std::string(s.cheat_inf_health ? "true" : "false") + ",";
     j += "\"cheat_inf_magic\":" + std::string(s.cheat_inf_magic ? "true" : "false") + ",";
     j += "\"cheat_inf_rupees\":" + std::string(s.cheat_inf_rupees ? "true" : "false") + ",";
-    j += "\"cheat_inf_ammo\":" + std::string(s.cheat_inf_ammo ? "true" : "false");
+    j += "\"cheat_inf_ammo\":" + std::string(s.cheat_inf_ammo ? "true" : "false") + ",";
+    j += "\"cheat_max_hearts\":" + std::string(s.cheat_max_hearts ? "true" : "false") + ",";
+    j += "\"cheat_double_magic\":" + std::string(s.cheat_double_magic ? "true" : "false") + ",";
+    j += "\"cheat_all_equipment\":" + std::string(s.cheat_all_equipment ? "true" : "false") + ",";
+    j += "\"cheat_always_day\":" + std::string(s.cheat_always_day ? "true" : "false") + ",";
+    j += "\"cheat_always_night\":" + std::string(s.cheat_always_night ? "true" : "false") + ",";
+    j += "\"cheat_moon_jump\":" + std::string(s.cheat_moon_jump ? "true" : "false");
     j += "}";
     j += "}";
     return env->NewStringUTF(j.c_str());
@@ -348,6 +354,18 @@ Java_com_oot3d_app_Native_saveSetting(JNIEnv *env, jclass /* cls */, jstring jke
         s.cheat_inf_rupees = as_bool(val);
     } else if (key == "cheat_inf_ammo") {
         s.cheat_inf_ammo = as_bool(val);
+    } else if (key == "cheat_max_hearts") {
+        s.cheat_max_hearts = as_bool(val);
+    } else if (key == "cheat_double_magic") {
+        s.cheat_double_magic = as_bool(val);
+    } else if (key == "cheat_all_equipment") {
+        s.cheat_all_equipment = as_bool(val);
+    } else if (key == "cheat_always_day") {
+        s.cheat_always_day = as_bool(val);
+    } else if (key == "cheat_always_night") {
+        s.cheat_always_night = as_bool(val);
+    } else if (key == "cheat_moon_jump") {
+        s.cheat_moon_jump = as_bool(val);
     } else if (key == "layout") {
         s.layout = std::clamp(as_int(val), 0, 6);
     } else if (key == "pip_corner") {

@@ -225,6 +225,8 @@ void update_hook(CPU *c) {
 }  // namespace
 
 // Direct-call hook via -Wl,--wrap=f_002d84c4 (generated/oot3d/code_0002e.c calls f_002d84c4 directly)
+u32 hid_current_buttons();
+
 static void camera_update_direct(CPU *c, u32 entry, void (*real)(CPU *, u32)) {
     if (entry != 0 || !configured()) {
         real(c, entry);
@@ -235,9 +237,17 @@ static void camera_update_direct(CPU *c, u32 entry, void (*real)(CPU *, u32)) {
     if (c->pc == lr) {
         apply_after_update(c, out, cam, c->r[0], lr);
         if ((s32)r32(kDefaultGameMode) == 0) {
+            if (g_settings.cheat_max_hearts) {
+                if (r16(kDefaultSave + 0x42u) < 0x0140u) w16(kDefaultSave + 0x42u, 0x0140u);
+                if (r16(kDefaultSave + 0x44u) < 0x0140u) w16(kDefaultSave + 0x44u, 0x0140u);
+            }
             if (g_settings.cheat_inf_health) {
                 const u16 cap = r16(kDefaultSave + 0x42u);
                 if (cap > 0 && r16(kDefaultSave + 0x44u) < cap) w16(kDefaultSave + 0x44u, cap);
+            }
+            if (g_settings.cheat_double_magic) {
+                if (r8(kDefaultSave + 0x46u) < 2u) w8(kDefaultSave + 0x46u, 2u);
+                if (r8(kDefaultSave + 0x47u) < 96u) w8(kDefaultSave + 0x47u, 96u);
             }
             if (g_settings.cheat_inf_magic) {
                 const u8 lvl = r8(kDefaultSave + 0x46u);
@@ -255,6 +265,19 @@ static void camera_update_direct(CPU *c, u32 entry, void (*real)(CPU *, u32)) {
                         w8(kDefaultSave + 0xA6u + slot, 10u);
                     }
                 }
+            }
+            if (g_settings.cheat_all_equipment) {
+                const u16 owned = r16(kDefaultSave + 0xB6u);
+                if ((owned & 0x7777u) != 0x7777u) w16(kDefaultSave + 0xB6u, owned | 0x7777u);
+            }
+            if (g_settings.cheat_always_day) {
+                w16(kDefaultSave + 0x0Cu, 0x8000u);
+            } else if (g_settings.cheat_always_night) {
+                w16(kDefaultSave + 0x0Cu, 0x0000u);
+            }
+            if (g_settings.cheat_moon_jump && (hid_current_buttons() & (1u << 9))) {
+                const u32 player = r32(cam + CAM_PLAYER);
+                if (player) w32(player + 0x64u, F2U(10.0f));
             }
         }
         if (g_settings.fov > 0) {

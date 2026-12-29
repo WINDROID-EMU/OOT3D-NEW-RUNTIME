@@ -71,6 +71,12 @@ void settings_load() {
     num("cheat_inf_magic", s.cheat_inf_magic);
     num("cheat_inf_rupees", s.cheat_inf_rupees);
     num("cheat_inf_ammo", s.cheat_inf_ammo);
+    num("cheat_max_hearts", s.cheat_max_hearts);
+    num("cheat_double_magic", s.cheat_double_magic);
+    num("cheat_all_equipment", s.cheat_all_equipment);
+    num("cheat_always_day", s.cheat_always_day);
+    num("cheat_always_night", s.cheat_always_night);
+    num("cheat_moon_jump", s.cheat_moon_jump);
     if (auto it = kv.find("custom_textures_dir"); it != kv.end() && !it->second.empty())
         s.custom_textures_dir = it->second;
     s.fov = std::clamp(s.fov, 0, 200);
@@ -105,7 +111,10 @@ void settings_save() {
       << "\nfov=" << s.fov << "\ncel_shader=" << s.cel_shader << "\ngrass_mod=" << s.grass_mod
       << "\ncustom_textures=" << s.custom_textures << "\ncustom_textures_dir=" << s.custom_textures_dir
       << "\ncheat_inf_health=" << s.cheat_inf_health << "\ncheat_inf_magic=" << s.cheat_inf_magic
-      << "\ncheat_inf_rupees=" << s.cheat_inf_rupees << "\ncheat_inf_ammo=" << s.cheat_inf_ammo << "\n";
+      << "\ncheat_inf_rupees=" << s.cheat_inf_rupees << "\ncheat_inf_ammo=" << s.cheat_inf_ammo
+      << "\ncheat_max_hearts=" << s.cheat_max_hearts << "\ncheat_double_magic=" << s.cheat_double_magic
+      << "\ncheat_all_equipment=" << s.cheat_all_equipment << "\ncheat_always_day=" << s.cheat_always_day
+      << "\ncheat_always_night=" << s.cheat_always_night << "\ncheat_moon_jump=" << s.cheat_moon_jump << "\n";
 }
 
 // ---- saves

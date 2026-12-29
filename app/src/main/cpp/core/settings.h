@@ -49,6 +49,12 @@ struct Settings {
     bool cheat_inf_magic = false;
     bool cheat_inf_rupees = false;
     bool cheat_inf_ammo = false;
+    bool cheat_max_hearts = false;
+    bool cheat_double_magic = false;
+    bool cheat_all_equipment = false;
+    bool cheat_always_day = false;
+    bool cheat_always_night = false;
+    bool cheat_moon_jump = false;
 };
 
 extern Settings g_settings;

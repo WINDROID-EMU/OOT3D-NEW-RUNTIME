@@ -222,6 +222,8 @@ void live_input(u32 &buttons, s16 &cx, s16 &cy, bool &touch, u16 &tx, u16 &ty) {
 }
 }  // namespace
 
+u32 hid_current_buttons() { return hid.last_buttons; }
+
 void hid_update(u32 buttons, s16 cx, s16 cy, bool touch, u16 tx, u16 ty, s16 sx, s16 sy) {
     live_input(buttons, cx, cy, touch, tx, ty);
     Lock lk(kmutex);
