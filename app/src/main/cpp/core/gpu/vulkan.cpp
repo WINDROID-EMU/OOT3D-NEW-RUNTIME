@@ -357,6 +357,25 @@ void barrier(VkCommandBuffer cb) {
     vkCmdPipelineBarrier2(cb, &di);
 }
 
+// Targeted graphics/compute/transfer barrier for Adreno TBDR passes (avoids ALL_COMMANDS stalls).
+void gfx_barrier(VkCommandBuffer cb) {
+    VkMemoryBarrier2 mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+    mb.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT |
+                      VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+    mb.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
+                       VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    mb.dstStageMask = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
+                      VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT |
+                      VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+    mb.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT |
+                       VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                       VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    VkDependencyInfo di{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+    di.memoryBarrierCount = 1;
+    di.pMemoryBarriers = &mb;
+    vkCmdPipelineBarrier2(cb, &di);
+}
+
 // the command buffer being recorded (begun if none)
 VkCommandBuffer rec() {
     if (cur) return cur->cb;
@@ -572,7 +591,39 @@ constexpr VkImageUsageFlags kTexUsage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_US
                                         VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
 
 // ---------------------------------------------------------------- shaders
+static u64 spv_hash(shaderc_shader_kind kind, const std::string &src) {
+    u64 h = 14695981039346656037ULL;
+    auto mix = [&](u8 b) {
+        h ^= b;
+        h *= 1099511628211ULL;
+    };
+    const u32 k = (u32)kind;
+    for (int i = 0; i < 4; i++) mix((u8)(k >> (i * 8)));
+    for (unsigned char c : src) mix(c);
+    return h;
+}
+
 std::vector<u32> compile_glsl(const std::string &src, shaderc_shader_kind kind, const char *name) {
+    std::string cache_file;
+    if (!g_save_base.empty()) {
+        char hex[24];
+        snprintf(hex, sizeof hex, "%016llx.spv", (unsigned long long)spv_hash(kind, src));
+        cache_file = g_save_base + "/shadercache/spv/" + hex;
+        if (FILE *f = fopen(cache_file.c_str(), "rb")) {
+            fseek(f, 0, SEEK_END);
+            const long sz = ftell(f);
+            fseek(f, 0, SEEK_SET);
+            if (sz >= 20 && (sz % 4) == 0) {
+                std::vector<u32> cached((size_t)sz / 4);
+                if (fread(cached.data(), 1, (size_t)sz, f) == (size_t)sz && cached[0] == 0x07230203u) {
+                    fclose(f);
+                    return cached;
+                }
+            }
+            fclose(f);
+        }
+    }
+
     thread_local shaderc_compiler_t sc = shaderc_compiler_initialize();
     thread_local shaderc_compile_options_t opt = [] {
         shaderc_compile_options_t o = shaderc_compile_options_initialize();
@@ -588,6 +639,18 @@ std::vector<u32> compile_glsl(const std::string &src, shaderc_shader_kind kind, 
         const size_t n = shaderc_result_get_length(r);
         spv.resize(n / 4);
         memcpy(spv.data(), shaderc_result_get_bytes(r), n);
+        if (!cache_file.empty() && !spv.empty()) {
+            std::error_code ec;
+            std::filesystem::create_directories(g_save_base + "/shadercache/spv", ec);
+            const std::string tmp = cache_file + ".tmp." + std::to_string(
+                (unsigned long long)std::hash<std::thread::id>{}(std::this_thread::get_id()));
+            if (FILE *f = fopen(tmp.c_str(), "wb")) {
+                const size_t wrote = fwrite(spv.data(), 1, n, f);
+                fclose(f);
+                if (wrote == n) std::filesystem::rename(tmp, cache_file, ec);
+                else std::filesystem::remove(tmp, ec);
+            }
+        }
     } else {
         LOG("gpu vulkan: %s does not compile:\n%s\n%s\n", name, shaderc_result_get_error_message(r), src.c_str());
     }
@@ -722,7 +785,7 @@ bool tf_encode(int mode, Img &src, Img &dst, Img *mid, u32 factor, u32 wrap_s, u
         nrects = 1;
     }
     VkCommandBuffer cb = rec();
-    barrier(cb);
+    gfx_barrier(cb);
     VkImageView top = level_view(dst, 0);
     ImgP tmp;
     if (mode == kVkTfSmooth) {
@@ -987,7 +1050,7 @@ LoadAction sync_rt(GRT &r) {
     const Slice raw = arena(rt_bytes(r));
     memcpy(raw.p, p, rt_bytes(r));
     VkCommandBuffer cb = rec();
-    barrier(cb);
+    gfx_barrier(cb);
     if (!r.depth) {
         img_layout(cb, *r.tex, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
         const u32 prm[4] = {r.w, r.h, S, cbuf_to_pixfmt(r.fmt)};
@@ -1299,7 +1362,7 @@ static ImgP try_upload_native_tex(const TexEntry *e, u32 nl) {
         if (is_etc1) total = (total + 15) & ~(size_t)15;
     }
 
-    std::vector<u8> staging(total);
+    const Slice s = arena(total);
     std::vector<VkBufferImageCopy> cp;
     cp.reserve(nl);
     u32 src_off = 0;
@@ -1309,7 +1372,7 @@ static ImgP try_upload_native_tex(const TexEntry *e, u32 nl) {
         const u8 *src = src_base + src_off;
         if (is_etc1) {
             const u32 tw = lw / 8, th = lh / 8, bw = lw / 4, bh = lh / 4;
-            u8 *out = staging.data() + dst_off;
+            u8 *out = s.p + dst_off;
             for (u32 ty = 0; ty < th; ty++) {
                 for (u32 tx = 0; tx < tw; tx++) {
                     const u8 *tile = src + ((size_t)ty * tw + tx) * 32;
@@ -1329,7 +1392,7 @@ static ImgP try_upload_native_tex(const TexEntry *e, u32 nl) {
         } else {
             const u32 tw = lw / 8, th = lh / 8;
             const u32 tile_bytes = 64 * bpp;
-            u8 *out = staging.data() + dst_off;
+            u8 *out = s.p + dst_off;
             for (u32 ty = 0; ty < th; ty++) {
                 for (u32 tx = 0; tx < tw; tx++) {
                     const u8 *tile = src + ((size_t)ty * tw + tx) * tile_bytes;
@@ -1348,8 +1411,7 @@ static ImgP try_upload_native_tex(const TexEntry *e, u32 nl) {
         src_off += texture_level_bytes(lw, lh, fmt);
     }
 
-    const Slice s = arena(dst_off);
-    memcpy(s.p, staging.data(), dst_off);
+    arena_trim(s, dst_off);
     for (auto &c : cp) c.bufferOffset += s.off;
     ImgP im = make_img(w, h, vfmt, nl, kTexUsage, 1, swz, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     VkCommandBuffer cb = rec();
@@ -1375,7 +1437,7 @@ void verify_partial(const TexEntry *e, const VTex &m, u32 f, u32 u, u32 wraps) {
                      : nullptr;
     tf_encode(tf_mode, *src, *t, mid.get(), f, wraps & 3, wraps >> 2);
     VkCommandBuffer cb = rec();
-    barrier(cb);
+    gfx_barrier(cb);
     VkImageCopy c{};
     c.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     c.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, u, 0, 1};
@@ -1827,7 +1889,7 @@ void pipelines_init() {
     const double t0 = now_ms();
     const std::string dir = g_save_base + "/shadercache";
     std::error_code ec;
-    std::filesystem::create_directories(dir, ec);
+    std::filesystem::create_directories(dir + "/spv", ec);
     vs_kernels_init();
     // the driver's compiled pipelines from earlier runs
     {
@@ -2082,7 +2144,7 @@ void restore_from(GRT &c, PendingXfer &op) {
     c.version++;
     op.restored.push_back(&c);
     VkCommandBuffer cb = rec();
-    barrier(cb);
+    gfx_barrier(cb);
     img_layout(cb, *c.tex, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     const u32 prm[4] = {c.w, c.h, S, cbuf_to_pixfmt(c.fmt)};
     dispatch(cb, K_DEC, {kb(0, *op.gbytes, off, rt_bytes(c)), ki(5, *c.tex)}, prm, nullptr, c.w * S, c.h * S);
@@ -2215,7 +2277,7 @@ const Img *surface_snapshot(u32 addr, u32 w, u32 h, u32 fmt) {
         return sn.tex.get();
     }
     VkCommandBuffer cb = rec();
-    barrier(cb);
+    gfx_barrier(cb);
     img_layout(cb, *r->tex, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
     img_layout(cb, *sn.tex, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     const u32 p[4] = {w * S, h * S, fmt == 1 || fmt == 3 ? 1u : 0u, 0};  // RGB8, RGB565: no alpha
@@ -3136,7 +3198,7 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
     const bool restore_c = msaa && !cla.clear && !col.ms_valid;
     const bool restore_d = msaa && dep && !dla.clear && !dep->ms_valid;
     VkCommandBuffer cb = rec();
-    barrier(cb);
+    gfx_barrier(cb);
     const VkImageLayout col_layout = any_fetch ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     const VkImageLayout dep_layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
     img_layout(cb, *(msaa ? col.ms : col.tex), col_layout, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -3273,7 +3335,7 @@ void vk_flush(const RTConfig &rt, const MBatch &mb) {
             }
         }
         vkCmdEndRendering(cb);
-        barrier(cb);
+        gfx_barrier(cb);
         if (restore_c) ca.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
         if (restore_d) da.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
     }
@@ -3720,7 +3782,7 @@ bool vk_gpu_transfer(u32 in_paddr, u32 out_paddr, u32 in_dims, u32 out_dims, u32
     GRT *d = dest_surface(out_paddr, out_w, out_h, pix_to_cbuf(out_fmt), src, bytes);
     if (!d) return false;
     VkCommandBuffer cb = rec();
-    barrier(cb);
+    gfx_barrier(cb);
     img_layout(cb, *src->tex, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
     img_layout(cb, *d->tex, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     const u32 p[4] = {out_w * S, out_h * S, sy0 * S, 0};
