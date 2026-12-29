@@ -2,6 +2,7 @@
     package="com.oot3d.app">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -36,5 +37,10 @@
         <service android:name=".TexturesDownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <provider
+            android:name=".ApkFileProvider"
+            android:authorities="com.oot3d.app.apkprovider"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

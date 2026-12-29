@@ -17,8 +17,10 @@ local.properties
 # Large runtime data & texture packs (hosted on GitHub Releases, >100MB)
 data/
 TEXTURAS/
+tradução/
 textura.tar.xz
 *.tar.xz
+!app/src/main/assets/mod_ptbr.tar.xz
 *.zip
 *.7z
 

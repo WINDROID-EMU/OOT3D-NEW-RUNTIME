@@ -206,6 +206,7 @@ Java_com_oot3d_app_Native_setDataDir(JNIEnv *env, jclass /* cls */, jstring jfil
     g_hook_dir = jstr(env, jnative);
     g_tmp_dir = jstr(env, jcache);
     g_save_base = g_data_dir + "/save";
+    if (!g_data_dir.empty()) setenv("OOT3D_MOD_DIR", (g_data_dir + "/mod_ptbr").c_str(), 1);
     std::error_code ec;
     std::filesystem::create_directories(g_data_dir + "/drivers", ec);
     std::filesystem::create_directories(g_tmp_dir, ec);

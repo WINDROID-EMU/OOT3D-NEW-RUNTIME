@@ -4,14 +4,37 @@ android {
     namespace 'com.oot3d.app'
     compileSdk 34
     ndkVersion "27.2.12479018"
+    signingConfigs {
+        release {
+            storeFile file("oot3d-release.keystore")
+            storePassword "oot3d_release_key"
+            keyAlias "oot3d"
+            keyPassword "oot3d_release_key"
+        }
+        debug {
+            storeFile file("oot3d-release.keystore")
+            storePassword "oot3d_release_key"
+            keyAlias "oot3d"
+            keyPassword "oot3d_release_key"
+        }
+    }
     defaultConfig {
         applicationId "com.oot3d.app"
         minSdk 26
         targetSdk 34
         ndk { abiFilters "arm64-v8a" }
-        versionCode 1
-        versionName "1.0"
+        versionCode project.hasProperty('OOT3D_VERSION_CODE') ? project.property('OOT3D_VERSION_CODE').toInteger() : 2
+        versionName project.hasProperty('OOT3D_VERSION_NAME') ? project.property('OOT3D_VERSION_NAME').toString() : "1.0.2"
         externalNativeBuild { cmake { cppFlags "-std=c++17 -O3 -DNDEBUG"; cFlags "-O3 -DNDEBUG" } }
+    }
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
+        release {
+            signingConfig signingConfigs.release
+            minifyEnabled false
+        }
     }
     externalNativeBuild { cmake { path "src/main/cpp/CMakeLists.txt" } }
     packaging {

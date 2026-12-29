@@ -55,6 +55,7 @@ public class MainActivity extends Activity {
             }
         });
         hideSystemBars();
+        AppUpdater.checkForUpdates(this);
         requestFileAccess();
     }
 
@@ -90,8 +91,20 @@ public class MainActivity extends Activity {
     private void checkDataAndStart() {
         if (working) return;
         if (GameData.findExisting() != null) {
-            dataReady = true;
-            setHint("TOQUE NA TELA");
+            dataReady = false;
+            working = true;
+            setHint("PREPARANDO TRADUÇÃO PT-BR...");
+            new Thread(() -> {
+                try {
+                    ModInstaller.ensureInstalled(this);
+                    dataReady = true;
+                    working = false;
+                    setHint("TOQUE NA TELA");
+                } catch (Exception e) {
+                    working = false;
+                    setHint("FALHA NA TRADUÇÃO. TOQUE PARA TENTAR DE NOVO");
+                }
+            }, "oot3d-mod").start();
             return;
         }
         dataReady = false;
@@ -116,6 +129,8 @@ public class MainActivity extends Activity {
             //noinspection ResultOfMethodCallIgnored
             archive.delete();
             if (!GameData.isComplete(target)) throw new IOException("arquivos ausentes apos extrair");
+            setHint("INSTALANDO TRADUÇÃO PT-BR...");
+            ModInstaller.ensureInstalled(this);
             dataReady = true;
             working = false;
             setHint("TOQUE NA TELA");
@@ -197,6 +212,14 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == AppUpdater.REQ_INSTALL_PERMISSION) {
+            AppUpdater.onInstallPermissionResult(this);
+        }
+    }
+
+    @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (hasFileAccess()) checkDataAndStart();
@@ -207,13 +230,8 @@ public class MainActivity extends Activity {
         super.onResume();
         hideSystemBars();
         if (hasFileAccess()) {
-            if (!working) {
-                if (GameData.findExisting() != null) {
-                    dataReady = true;
-                    setHint("TOQUE NA TELA");
-                } else {
-                    checkDataAndStart();
-                }
+            if (!working && !dataReady) {
+                checkDataAndStart();
             }
         }
     }

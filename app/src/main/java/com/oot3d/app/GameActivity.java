@@ -30,6 +30,10 @@ public class GameActivity extends SDLActivity {
         Native.setDataDir(getFilesDir().getAbsolutePath(),
                 getApplicationInfo().nativeLibraryDir,
                 getCacheDir().getAbsolutePath());
+        try {
+            ModInstaller.ensureInstalled(this);
+        } catch (Exception ignored) {
+        }
         super.onCreate(savedInstanceState);
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         Immersive.hide(this);
